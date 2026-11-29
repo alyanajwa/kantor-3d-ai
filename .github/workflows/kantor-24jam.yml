@@ -1,24 +1,24 @@
 name: Staf AI Bekerja 24 Jam
-on:
-  schedule:
-    - cron: '*/30 * * * *' # Otomatis mengecek & mengerjakan tugas setiap 30 menit
-  workflow_dispatch:
 
-jobsname: Staf AI Bekerja 24 Jam
 on:
   schedule:
-    - cron: '*/15 * * * *' # Mengecek tugas baru setiap 15 menit (24 jam penuh)
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 jobs:
   kerja:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '20'
-      - run: node worker.js
+          node-version: "20"
+
+      - name: Jalankan worker
+        run: node worker.js
         env:
           GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
           SB_URL: ${{ secrets.SB_URL }}
@@ -26,15 +26,3 @@ jobs:
           TG_TOKEN: ${{ secrets.TG_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
           GAS_WEBHOOK: ${{ secrets.GAS_WEBHOOK }}
-  kerja:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - run: node worker.js
-        env:
-          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
-          SB_URL: ${{ secrets.SB_URL }}
-          SB_KEY: ${{ secrets.SB_KEY }}
