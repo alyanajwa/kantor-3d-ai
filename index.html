@@ -24,18 +24,17 @@
       </p>
     </div>
     <button @click="showSettings = !showSettings" class="bg-slate-900/85 backdrop-blur border border-slate-700 hover:border-emerald-500 px-3.5 py-2 rounded-xl text-xs font-medium pointer-events-auto shadow-lg">
-      ⚙️ API & Database
+      ⚙️ Database
     </button>
   </div>
 
-  <!-- Modal Pengaturan API -->
+  <!-- Modal Pengaturan Supabase -->
   <div x-show="showSettings" class="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-4" style="display: none;">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-      <h2 class="font-bold text-base text-emerald-400">Konfigurasi Otak & Database Kantor</h2>
-      <div>
-        <label class="text-xs text-slate-400">Gemini API Key (Google AI Studio)</label>
-        <input type="password" x-model="config.geminiKey" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="AIzaSy... atau token API aktif">
-      </div>
+      <h2 class="font-bold text-base text-emerald-400">Konfigurasi Database Antrean (Supabase)</h2>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        Gemini API Key, Telegram Bot, Google Sheets, dan Email dijalankan aman di <span class="text-slate-200 font-medium">worker.js</span>. Halaman ini cukup terhubung ke Supabase untuk mengirim dan memantau tugas.
+      </p>
       <div>
         <label class="text-xs text-slate-400">Supabase Project URL</label>
         <input type="text" x-model="config.sbUrl" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="https://xyz.supabase.co">
@@ -46,7 +45,7 @@
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button @click="showSettings = false" class="px-4 py-2 rounded-lg text-xs text-slate-400">Tutup</button>
-        <button @click="simpanConfig()" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-xs font-bold text-white">Simpan & Aktifkan</button>
+        <button @click="simpanConfig()" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-xs font-bold text-white">Simpan & Hubungkan</button>
       </div>
     </div>
   </div>
@@ -128,20 +127,19 @@
         sedangMerekam: false,
         supabase: null,
         config: {
-          geminiKey: localStorage.getItem('ai_gemini_key') || '',
           sbUrl: localStorage.getItem('ai_sb_url') || '',
           sbKey: localStorage.getItem('ai_sb_key') || ''
         },
         daftarStaf: [
-          { nama: 'Sekretaris', ikon: '📋', peran: 'Surat, jadwal & ringkasan', prompt: 'Kamu adalah Sekretaris Eksekutif yang rapi, formal, dan cekatan. Kerjakan perintah user secara tuntas siap pakai.' },
-          { nama: 'Analis', ikon: '📊', peran: 'Data, anggaran & strategi', prompt: 'Kamu adalah Analis Data & Perencana Strategis. Berikan analisis terstruktur, hitungan akurat, dan solusi praktis.' },
-          { nama: 'Kreator', ikon: '🎬', peran: 'Naskah, konten & ide kreatif', prompt: 'Kamu adalah Direktur Kreatif & Copywriter handal. Buat konten, naskah video, atau materi komunikasi yang menarik.' }
+          { nama: 'Sekretaris', ikon: '📋', peran: 'Surat, jadwal & ringkasan' },
+          { nama: 'Analis', ikon: '📊', peran: 'Data, anggaran & strategi' },
+          { nama: 'Kreator', ikon: '🎬', peran: 'Naskah, konten & ide kreatif' }
         ],
         logTugas: [],
 
         initApp() {
           this.init3D();
-          if (!this.config.geminiKey || !this.config.sbUrl) {
+          if (!this.config.sbUrl || !this.config.sbKey) {
             this.showSettings = true;
           } else {
             this.hubungkanSupabase();
@@ -149,7 +147,6 @@
         },
 
         simpanConfig() {
-          localStorage.setItem('ai_gemini_key', this.config.geminiKey.trim());
           localStorage.setItem('ai_sb_url', this.config.sbUrl.trim());
           localStorage.setItem('ai_sb_key', this.config.sbKey.trim());
           this.showSettings = false;
@@ -161,14 +158,32 @@
           this.supabase = window.supabase.createClient(this.config.sbUrl, this.config.sbKey);
           await this.muatTugas();
           this.supabase.channel('tugas-channel')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'tugas_ai' }, () => this.muatTugas())
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'tugas_ai' }, () => {
+              this.muatTugas();
+            })
             .subscribe();
         },
 
         async muatTugas() {
           if (!this.supabase) return;
-          const { data } = await this.supabase.from('tugas_ai').select('*').order('id', { ascending: false }).limit(20);
-          if (data) this.logTugas = data;
+          const { data, error } = await this.supabase
+            .from('tugas_ai')
+            .select('*')
+            .order('id', { ascending: false })
+            .limit(20);
+          if (!error && data) {
+            this.logTugas = data;
+            this.sinkronStatus3D();
+          }
+        },
+
+        sinkronStatus3D() {
+          Object.keys(avatarMeshes).forEach((namaStaf) => {
+            const adaTugasAktif = this.logTugas.some(
+              (t) => t.staf_tujuan === namaStaf && (t.status === 'Menunggu' || t.status === 'Dikerjakan')
+            );
+            avatarMeshes[namaStaf].material.color.setHex(adaTugasAktif ? 0xf59e0b : 0x10b981);
+          });
         },
 
         mulaiSuara() {
@@ -182,62 +197,21 @@
             this.sedangMerekam = false;
             this.kirimPerintah();
           };
-          recognition.onerror = () => this.sedangMerekam = false;
+          recognition.onerror = () => {
+            this.sedangMerekam = false;
+          };
           recognition.start();
-        },
-
-        isTextModelCandidate(modelObj) {
-          const rawName = (modelObj.name || '').replace(/^models\//, '').toLowerCase();
-          const methods = Array.isArray(modelObj.supportedGenerationMethods) ? modelObj.supportedGenerationMethods : [];
-          if (!methods.includes('generateContent')) return false;
-
-          const blockedTokens = [
-            'tts',
-            'audio',
-            'imagen',
-            'veo',
-            'embedding',
-            'aqa',
-            'image',
-            'live',
-            'computer-use'
-          ];
-
-          if (blockedTokens.some(token => rawName.includes(token))) {
-            return false;
-          }
-
-          if (Array.isArray(modelObj.supportedResponseModalities) && modelObj.supportedResponseModalities.length > 0) {
-            if (!modelObj.supportedResponseModalities.includes('TEXT')) {
-              return false;
-            }
-          }
-
-          return true;
-        },
-
-        async fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), timeoutMs);
-          try {
-            return await fetch(url, { ...options, signal: controller.signal });
-          } finally {
-            clearTimeout(timer);
-          }
         },
 
         async kirimPerintah() {
           if (!this.inputPerintah.trim()) return;
-
-          const apiKey = (this.config.geminiKey || '').trim();
-          if (!apiKey) {
-            alert('Masukkan Gemini API Key terlebih dahulu di menu Konfigurasi.');
+          if (!this.supabase) {
+            alert('Hubungkan Supabase terlebih dahulu di menu Database.');
             this.showSettings = true;
             return;
           }
 
           const teksPerintah = this.inputPerintah.trim();
-          const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif) || this.daftarStaf[0];
           const aksi = this.aksiTerpilih || 'semua';
           this.inputPerintah = '';
           this.sedangProses = true;
@@ -246,128 +220,22 @@
             avatarMeshes[this.stafAktif].material.color.setHex(0xf59e0b);
           }
 
-          let taskId = Date.now();
-          if (this.supabase) {
-            const { data, error } = await this.supabase.from('tugas_ai').insert([{
-              staf_tujuan: this.stafAktif,
-              perintah: teksPerintah,
-              status: 'Dikerjakan',
-              aksi_eksternal: aksi
-            }]).select();
-            if (!error && data && data[0]) taskId = data[0].id;
-            await this.muatTugas();
-          } else {
-            this.logTugas.unshift({
-              id: taskId,
-              staf_tujuan: this.stafAktif,
-              perintah: teksPerintah,
-              status: 'Dikerjakan',
-              aksi_eksternal: aksi,
-              hasil_kerja: ''
-            });
-          }
-
-          const payload = {
-            contents: [{
-              parts: [{ text: `${stafObj.prompt}\n\nPerintah Bos: ${teksPerintah}` }]
-            }]
-          };
-
-          let jawaban = '';
-          let detailError = '';
-
           try {
-            const encodedKey = encodeURIComponent(apiKey);
-            const listRes = await this.fetchWithTimeout(
-              `https://generativelanguage.googleapis.com/v1beta/models?key=${encodedKey}`,
-              {},
-              10000
-            );
-            const listJson = await listRes.json();
+            const { error } = await this.supabase.from('tugas_ai').insert([{
+              staf_tujuan: this.stafAktif,
+              perintah: teksPerintah,
+              status: 'Menunggu',
+              aksi_eksternal: aksi
+            }]);
 
-            if (!listRes.ok) {
-              throw new Error(`[ListModels HTTP ${listRes.status}] ${listJson.error?.message || 'API Key tidak valid atau ditolak.'}`);
+            if (error) {
+              alert('Gagal memasukkan tugas ke antrean: ' + error.message);
+            } else {
+              await this.muatTugas();
             }
-
-            const textModels = (listJson.models || [])
-              .filter(m => this.isTextModelCandidate(m))
-              .map(m => m.name.replace(/^models\//, ''));
-
-            const preferredOrder = [
-              'gemini-3.8-flash',
-              'gemini-3.7-flash',
-              'gemini-3.6-flash',
-              'gemini-3.5-flash',
-              'gemini-3.5-flash-lite',
-              'gemini-3.1-flash-lite',
-              'gemini-flash-latest',
-              ...textModels
-            ].filter((name, idx, arr) =>
-              arr.indexOf(name) === idx &&
-              (textModels.length === 0 || textModels.includes(name) || name === 'gemini-3.8-flash')
-            );
-
-            for (const modelName of preferredOrder) {
-              try {
-                const genRes = await this.fetchWithTimeout(
-                  `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodedKey}`,
-                  {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                  },
-                  15000
-                );
-
-                const genJson = await genRes.json();
-
-                if (genRes.ok) {
-                  const text = genJson.candidates?.[0]?.content?.parts?.[0]?.text;
-                  if (text) {
-                    jawaban = text;
-                    break;
-                  }
-                  detailError = `Respons kosong dari ${modelName}.`;
-                } else {
-                  detailError = `[${modelName} HTTP ${genRes.status}] ${genJson.error?.message || 'Gagal memanggil model.'}`;
-                  if (![400, 404, 429, 503].includes(genRes.status)) {
-                    break;
-                  }
-                }
-              } catch (modelErr) {
-                detailError = modelErr.name === 'AbortError'
-                  ? `[${modelName} Timeout] Respons melebihi batas waktu 15 detik.`
-                  : `[${modelName}] ${modelErr.message}`;
-              }
-            }
-
-            if (!jawaban) {
-              jawaban = `Gagal memproses respons.\n${detailError}`;
-            }
-          } catch (err) {
-            jawaban = err.name === 'AbortError'
-              ? 'Gagal memproses respons.\nWaktu permintaan habis saat mengambil daftar model.'
-              : `Gagal memproses respons.\n${err.message}`;
-          }
-
-          if (this.supabase) {
-            const isFailed = jawaban.startsWith('Gagal memproses respons.');
-            await this.supabase.from('tugas_ai').update({
-              status: isFailed ? 'Menunggu' : 'Selesai',
-              hasil_kerja: jawaban
-            }).eq('id', taskId);
-            await this.muatTugas();
-          } else {
-            const idx = this.logTugas.findIndex(t => t.id === taskId);
-            if (idx !== -1) {
-              this.logTugas[idx].status = jawaban.startsWith('Gagal memproses respons.') ? 'Gagal' : 'Selesai';
-              this.logTugas[idx].hasil_kerja = jawaban;
-            }
-          }
-
-          this.sedangProses = false;
-          if (avatarMeshes[this.stafAktif]) {
-            avatarMeshes[this.stafAktif].material.color.setHex(0x10b981);
+          } finally {
+            this.sedangProses = false;
+            this.sinkronStatus3D();
           }
         },
 
@@ -410,7 +278,7 @@
             { nama: 'Kreator', x: 4, warna: 0xa855f7 }
           ];
 
-          posisiStaf.forEach(s => {
+          posisiStaf.forEach((s) => {
             const meja = new THREE.Mesh(
               new THREE.BoxGeometry(2.4, 0.15, 1.3),
               new THREE.MeshStandardMaterial({ color: 0x334155 })
