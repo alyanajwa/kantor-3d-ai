@@ -216,6 +216,16 @@
           return true;
         },
 
+        async fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            return await fetch(url, { ...options, signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+
         async kirimPerintah() {
           if (!this.inputPerintah.trim()) return;
 
@@ -268,7 +278,11 @@
 
           try {
             const encodedKey = encodeURIComponent(apiKey);
-            const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodedKey}`);
+            const listRes = await this.fetchWithTimeout(
+              `https://generativelanguage.googleapis.com/v1beta/models?key=${encodedKey}`,
+              {},
+              10000
+            );
             const listJson = await listRes.json();
 
             if (!listRes.ok) {
@@ -293,17 +307,16 @@
               (textModels.length === 0 || textModels.includes(name) || name === 'gemini-3.8-flash')
             );
 
-            const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-            for (let attempt = 0; attempt < 2; attempt++) {
-              for (const modelName of preferredOrder) {
-                const genRes = await fetch(
+            for (const modelName of preferredOrder) {
+              try {
+                const genRes = await this.fetchWithTimeout(
                   `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodedKey}`,
                   {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify(payload)
-                  }
+                  },
+                  15000
                 );
 
                 const genJson = await genRes.json();
@@ -321,17 +334,20 @@
                     break;
                   }
                 }
+              } catch (modelErr) {
+                detailError = modelErr.name === 'AbortError'
+                  ? `[${modelName} Timeout] Respons melebihi batas waktu 15 detik.`
+                  : `[${modelName}] ${modelErr.message}`;
               }
-
-              if (jawaban) break;
-              if (attempt === 0) await sleep(1200);
             }
 
             if (!jawaban) {
               jawaban = `Gagal memproses respons.\n${detailError}`;
             }
           } catch (err) {
-            jawaban = `Gagal memproses respons.\n${err.message}`;
+            jawaban = err.name === 'AbortError'
+              ? 'Gagal memproses respons.\nWaktu permintaan habis saat mengambil daftar model.'
+              : `Gagal memproses respons.\n${err.message}`;
           }
 
           if (this.supabase) {
