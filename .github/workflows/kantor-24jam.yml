@@ -1,0 +1,19 @@
+name: Staf AI Bekerja 24 Jam
+on:
+  schedule:
+    - cron: '*/30 * * * *' # Otomatis mengecek & mengerjakan tugas setiap 30 menit
+  workflow_dispatch:
+
+jobs:
+  kerja:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node worker.js
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+          SB_URL: ${{ secrets.SB_URL }}
+          SB_KEY: ${{ secrets.SB_KEY }}
