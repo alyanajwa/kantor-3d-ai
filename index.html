@@ -180,56 +180,127 @@
           recognition.start();
         },
 
-        async kirimPerintah() {
-          if (!this.inputPerintah.trim() || !this.config.geminiKey) return;
-          const teksPerintah = this.inputPerintah;
-          const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif);
-          this.inputPerintah = '';
-          this.sedangProses = true;
+    async kirimPerintah() {
+  if (!this.inputPerintah.trim()) return;
 
-          // Ubah warna indikator kepala avatar 3D menjadi kuning (sedang bekerja)
-          if (avatarMeshes[this.stafAktif]) avatarMeshes[this.stafAktif].material.color.setHex(0xf59e0b);
+  const apiKey = (this.config.geminiKey || '').trim();
+  if (!apiKey) {
+    alert('Masukkan Gemini API Key terlebih dahulu di menu Konfigurasi.');
+    this.showSettings = true;
+    return;
+  }
 
-          let taskId = Date.now();
-          if (this.supabase) {
-            // Saat insert ke Supabase:
-const { data } = await this.supabase.from('tugas_ai').insert([{
-  staf_tujuan: this.stafAktif,
-  perintah: teksPerintah,
-  status: 'Menunggu',
-  aksi_eksternal: this.aksiTerpilih
-}]).select();
-            if (data && data[0]) taskId = data[0].id;
-            await this.muatTugas();
-          } else {
-            this.logTugas.unshift({ id: taskId, staf_tujuan: this.stafAktif, perintah: teksPerintah, status: 'Dikerjakan', hasil_kerja: '' });
-          }
+  const teksPerintah = this.inputPerintah.trim();
+  const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif);
+  this.inputPerintah = '';
+  this.sedangProses = true;
 
-          try {
-            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${this.config.geminiKey}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ parts: [{ text: `${stafObj.prompt}\n\nPerintah Bos: ${teksPerintah}` }] }]
-              })
-            });
-            const json = await res.json();
-            const jawaban = json.candidates?.[0]?.content?.parts?.[0]?.text || 'Gagal memproses respons.';
+  if (avatarMeshes[this.stafAktif]) {
+    avatarMeshes[this.stafAktif].material.color.setHex(0xf59e0b);
+  }
 
-            if (this.supabase) {
-              await this.supabase.from('tugas_ai').update({ status: 'Selesai', hasil_kerja: jawaban }).eq('id', taskId);
-              await this.muatTugas();
-            } else {
-              const idx = this.logTugas.findIndex(t => t.id === taskId);
-              if (idx !== -1) { this.logTugas[idx].status = 'Selesai'; this.logTugas[idx].hasil_kerja = jawaban; }
-            }
-          } catch (err) {
-            alert('Terjadi kesalahan koneksi API: ' + err.message);
-          } finally {
-            this.sedangProses = false;
-            if (avatarMeshes[this.stafAktif]) avatarMeshes[this.stafAktif].material.color.setHex(0x10b981);
-          }
-        },
+  let taskId = Date.now();
+  if (this.supabase) {
+    const { data, error } = await this.supabase.from('tugas_ai').insert([{
+      staf_tujuan: this.stafAktif,
+      perintah: teksPerintah,
+      status: 'Dikerjakan'
+    }]).select();
+    if (!error && data && data[0]) taskId = data[0].id;
+    await this.muatTugas();
+  } else {
+    this.logTugas.unshift({
+      id: taskId,
+      staf_tujuan: this.stafAktif,
+      perintah: teksPerintah,
+      status: 'Dikerjakan',
+      hasil_kerja: ''
+    });
+  }
+
+  const payload = {
+    contents: [{
+      parts: [{ text: `${stafObj.prompt}\n\nPerintah Bos: ${teksPerintah}` }]
+    }]
+  };
+
+  let jawaban = '';
+  let detailError = '';
+
+  try {
+    const encodedKey = encodeURIComponent(apiKey);
+
+    // 1. Cek daftar model yang tersedia untuk API Key ini
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodedKey}`);
+    const listJson = await listRes.json();
+
+    if (!listRes.ok) {
+      throw new Error(`[ListModels HTTP ${listRes.status}] ${listJson.error?.message || 'API Key tidak valid atau ditolak.'}`);
+    }
+
+    const availableModels = (listJson.models || [])
+      .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map(m => m.name.replace(/^models\//, ''));
+
+    if (availableModels.length === 0) {
+      throw new Error('Tidak ada model yang mendukung generateContent untuk API Key ini.');
+    }
+
+    // Prioritaskan model flash jika tersedia
+    const preferredOrder = [
+      ...availableModels.filter(name => name.includes('flash')),
+      ...availableModels.filter(name => !name.includes('flash'))
+    ];
+
+    for (const modelName of preferredOrder) {
+      const genRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodedKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const genJson = await genRes.json();
+
+      if (genRes.ok) {
+        const text = genJson.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (text) {
+          jawaban = text;
+          break;
+        }
+        detailError = `Respons kosong dari ${modelName}.`;
+      } else {
+        detailError = `[${modelName} HTTP ${genRes.status}] ${genJson.error?.message || 'Gagal memanggil model.'}`;
+        if (genRes.status !== 404) break;
+      }
+    }
+
+    if (!jawaban) {
+      jawaban = `Gagal memproses respons.\n${detailError}`;
+    }
+  } catch (err) {
+    jawaban = `Gagal memproses respons.\n${err.message}`;
+  }
+
+  if (this.supabase) {
+    const isFailed = jawaban.startsWith('Gagal memproses respons.');
+    await this.supabase.from('tugas_ai').update({
+      status: isFailed ? 'Menunggu' : 'Selesai',
+      hasil_kerja: jawaban
+    }).eq('id', taskId);
+    await this.muatTugas();
+  } else {
+    const idx = this.logTugas.findIndex(t => t.id === taskId);
+    if (idx !== -1) {
+      this.logTugas[idx].status = jawaban.startsWith('Gagal memproses respons.') ? 'Gagal' : 'Selesai';
+      this.logTugas[idx].hasil_kerja = jawaban;
+    }
+  }
+
+  this.sedangProses = false;
+  if (avatarMeshes[this.stafAktif]) {
+    avatarMeshes[this.stafAktif].material.color.setHex(0x10b981);
+  }
+},
 
         init3D() {
           const container = document.getElementById('canvas-container');
