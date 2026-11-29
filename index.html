@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kantor 3D AI — Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 overflow-hidden font-sans" x-data="kantorApp()" x-init="initApp()">
+
+  <!-- Area Render Ruang Kantor 3D -->
+  <div id="canvas-container" class="fixed inset-0 z-0"></div>
+
+  <!-- Header Atas -->
+  <div class="fixed top-4 left-4 right-4 z-10 flex justify-between items-center pointer-events-none">
+    <div class="bg-slate-900/85 backdrop-blur border border-slate-700 px-4 py-2.5 rounded-xl pointer-events-auto shadow-lg">
+      <h1 class="font-bold text-emerald-400 text-sm tracking-wide">🏢 KANTOR 3D AI — COMMAND CENTER</h1>
+      <p class="text-[11px] text-slate-400">Pilih staf atau klik meja 3D, lalu berikan perintah teks/suara</p>
+    </div>
+    <button @click="showSettings = !showSettings" class="bg-slate-900/85 backdrop-blur border border-slate-700 hover:border-emerald-500 px-3.5 py-2 rounded-xl text-xs font-medium pointer-events-auto shadow-lg">
+      ⚙️ API & Database
+    </button>
+  </div>
+
+  <!-- Modal Pengaturan API -->
+  <div x-show="showSettings" class="fixed inset-0 z-30 bg-black/75 flex items-center justify-center p-4" style="display: none;">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+      <h2 class="font-bold text-base text-emerald-400">Konfigurasi Otak & Database Kantor</h2>
+      <div>
+        <label class="text-xs text-slate-400">Gemini API Key (Google AI Studio)</label>
+        <input type="password" x-model="config.geminiKey" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="AIzaSy...">
+      </div>
+      <div>
+        <label class="text-xs text-slate-400">Supabase Project URL</label>
+        <input type="text" x-model="config.sbUrl" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="https://xyz.supabase.co">
+      </div>
+      <div>
+        <label class="text-xs text-slate-400">Supabase Anon Key</label>
+        <input type="password" x-model="config.sbKey" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="eyJhbGci...">
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button @click="showSettings = false" class="px-4 py-2 rounded-lg text-xs text-slate-400">Tutup</button>
+        <button @click="simpanConfig()" class="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-lg text-xs font-bold text-white">Simpan & Aktifkan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel Komando Staf AI -->
+  <div class="fixed bottom-4 left-4 right-4 md:left-auto md:w-[460px] z-10 bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3">
+    
+    <!-- Pilihan 3 Staf Spesialis -->
+    <div class="grid grid-cols-3 gap-2">
+      <template x-for="staf in daftarStaf" :key="staf.nama">
+        <button @click="stafAktif = staf.nama"
+          :class="stafAktif === staf.nama ? 'bg-emerald-600 text-white border-emerald-400' : 'bg-slate-800/90 text-slate-300 border-slate-700 hover:border-slate-500'"
+          class="border rounded-xl p-2 text-left transition">
+          <div class="text-xs font-bold" x-text="staf.ikon + ' ' + staf.nama"></div>
+          <div class="text-[10px] opacity-80 truncate" x-text="staf.peran"></div>
+        </button>
+      </template>
+    </div>
+
+    <!-- Layar Hasil Kerja Staf -->
+    <div class="h-52 overflow-y-auto bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
+      <template x-for="item in logTugas" :key="item.id">
+        <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-emerald-400" x-text="item.staf_tujuan"></span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-medium"
+              :class="item.status === 'Selesai' ? 'bg-emerald-950 text-emerald-400' : 'bg-amber-950 text-amber-400 animate-pulse'"
+              x-text="item.status"></span>
+          </div>
+          <p class="text-slate-200 font-medium" x-text="'📌 ' + item.perintah"></p>
+          <div x-show="item.hasil_kerja" class="text-slate-300 bg-slate-950 border border-slate-800/80 p-2.5 rounded mt-1 whitespace-pre-wrap leading-relaxed" x-text="item.hasil_kerja"></div>
+        </div>
+      </template>
+      <div x-show="logTugas.length === 0" class="text-center text-slate-500 py-14">
+        Kantor siap menerima perintah. Pilih staf di atas dan ketik tugasmu.
+      </div>
+    </div>
+
+    <!-- Input Perintah Teks / Suara -->
+    <form @submit.prevent="kirimPerintah()" class="flex gap-2">
+      <button type="button" @click="mulaiSuara()" :class="sedangMerekam ? 'bg-red-600 animate-pulse text-white' : 'bg-slate-800 hover:bg-slate-700 text-slate-200'"
+        class="px-3 rounded-xl border border-slate-700 text-sm transition" title="Bicara untuk memberi perintah">
+        🎙️
+      </button>
+      <input type="text" x-model="inputPerintah" placeholder="Contoh: Buatkan draf surat undangan rapat..." 
+        class="flex-1 bg-slate-800 border border-slate-700 focus:border-emerald-500 focus:outline-none rounded-xl px-3 py-2 text-xs text-white">
+      <button type="submit" :disabled="sedangProses" class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2 rounded-xl text-xs font-bold text-white transition">
+        Kirim
+      </button>
+    </form>
+  </div>
+
+  <script>
+    let scene, camera, renderer, controls;
+    let avatarMeshes = {};
+
+    function kantorApp() {
+      return {
+        showSettings: false,
+        stafAktif: 'Sekretaris',
+        inputPerintah: '',
+        sedangProses: false,
+        sedangMerekam: false,
+        supabase: null,
+        config: {
+          geminiKey: localStorage.getItem('ai_gemini_key') || '',
+          sbUrl: localStorage.getItem('ai_sb_url') || '',
+          sbKey: localStorage.getItem('ai_sb_key') || ''
+        },
+        daftarStaf: [
+          { nama: 'Sekretaris', ikon: '📋', peran: 'Surat, jadwal & ringkasan', prompt: 'Kamu adalah Sekretaris Eksekutif yang rapi, formal, dan cekatan. Kerjakan perintah user secara tuntas siap pakai.' },
+          { nama: 'Analis', ikon: '📊', peran: 'Data, anggaran & strategi', prompt: 'Kamu adalah Analis Data & Perencana Strategis. Berikan analisis terstruktur, hitungan akurat, dan solusi praktis.' },
+          { nama: 'Kreator', ikon: '🎬', peran: 'Naskah, konten & ide kreatif', prompt: 'Kamu adalah Direktur Kreatif & Copywriter handal. Buat konten, naskah video, atau materi komunikasi yang menarik.' }
+        ],
+        logTugas: [],
+
+        initApp() {
+          this.init3D();
+          if (!this.config.geminiKey || !this.config.sbUrl) {
+            this.showSettings = true;
+          } else {
+            this.hubungkanSupabase();
+          }
+        },
+
+        simpanConfig() {
+          localStorage.setItem('ai_gemini_key', this.config.geminiKey.trim());
+          localStorage.setItem('ai_sb_url', this.config.sbUrl.trim());
+          localStorage.setItem('ai_sb_key', this.config.sbKey.trim());
+          this.showSettings = false;
+          this.hubungkanSupabase();
+        },
+
+        async hubungkanSupabase() {
+          if (!this.config.sbUrl || !this.config.sbKey) return;
+          this.supabase = window.supabase.createClient(this.config.sbUrl, this.config.sbKey);
+          await this.muatTugas();
+          // Dengarkan perubahan real-time (jika pekerja 24 jam selesai mengerjakan tugas)
+          this.supabase.channel('tugas-channel')
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'tugas_ai' }, () => this.muatTugas())
+            .subscribe();
+        },
+
+        async muatTugas() {
+          if (!this.supabase) return;
+          const { data } = await this.supabase.from('tugas_ai').select('*').order('id', { ascending: false }).limit(15);
+          if (data) this.logTugas = data;
+        },
+
+        mulaiSuara() {
+          const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SpeechRecognition) return alert('Browser tidak mendukung perintah suara.');
+          const recognition = new SpeechRecognition();
+          recognition.lang = 'id-ID';
+          this.sedangMerekam = true;
+          recognition.onresult = (e) => {
+            this.inputPerintah = e.results[0][0].transcript;
+            this.sedangMerekam = false;
+            this.kirimPerintah();
+          };
+          recognition.onerror = () => this.sedangMerekam = false;
+          recognition.start();
+        },
+
+        async kirimPerintah() {
+          if (!this.inputPerintah.trim() || !this.config.geminiKey) return;
+          const teksPerintah = this.inputPerintah;
+          const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif);
+          this.inputPerintah = '';
+          this.sedangProses = true;
+
+          // Ubah warna indikator kepala avatar 3D menjadi kuning (sedang bekerja)
+          if (avatarMeshes[this.stafAktif]) avatarMeshes[this.stafAktif].material.color.setHex(0xf59e0b);
+
+          let taskId = Date.now();
+          if (this.supabase) {
+            const { data } = await this.supabase.from('tugas_ai').insert([{
+              staf_tujuan: this.stafAktif,
+              perintah: teksPerintah,
+              status: 'Dikerjakan'
+            }]).select();
+            if (data && data[0]) taskId = data[0].id;
+            await this.muatTugas();
+          } else {
+            this.logTugas.unshift({ id: taskId, staf_tujuan: this.stafAktif, perintah: teksPerintah, status: 'Dikerjakan', hasil_kerja: '' });
+          }
+
+          try {
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${this.config.geminiKey}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                contents: [{ parts: [{ text: `${stafObj.prompt}\n\nPerintah Bos: ${teksPerintah}` }] }]
+              })
+            });
+            const json = await res.json();
+            const jawaban = json.candidates?.[0]?.content?.parts?.[0]?.text || 'Gagal memproses respons.';
+
+            if (this.supabase) {
+              await this.supabase.from('tugas_ai').update({ status: 'Selesai', hasil_kerja: jawaban }).eq('id', taskId);
+              await this.muatTugas();
+            } else {
+              const idx = this.logTugas.findIndex(t => t.id === taskId);
+              if (idx !== -1) { this.logTugas[idx].status = 'Selesai'; this.logTugas[idx].hasil_kerja = jawaban; }
+            }
+          } catch (err) {
+            alert('Terjadi kesalahan koneksi API: ' + err.message);
+          } finally {
+            this.sedangProses = false;
+            if (avatarMeshes[this.stafAktif]) avatarMeshes[this.stafAktif].material.color.setHex(0x10b981);
+          }
+        },
+
+        init3D() {
+          const container = document.getElementById('canvas-container');
+          scene = new THREE.Scene();
+          scene.background = new THREE.Color(0x090d16);
+          scene.fog = new THREE.FogExp2(0x090d16, 0.035);
+
+          camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+          camera.position.set(0, 6, 10);
+
+          renderer = new THREE.WebGLRenderer({ antialias: true });
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          renderer.shadowMap.enabled = true;
+          container.appendChild(renderer.domElement);
+
+          controls = new THREE.OrbitControls(camera, renderer.domElement);
+          controls.enableDamping = true;
+          controls.maxPolarAngle = Math.PI / 2 - 0.05;
+
+          // Pencahayaan Kantor
+          scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+          const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+          dirLight.position.set(5, 12, 8);
+          dirLight.castShadow = true;
+          scene.add(dirLight);
+
+          // Lantai Grid Kantor
+          const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(24, 24),
+            new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 })
+          );
+          floor.rotation.x = -Math.PI / 2;
+          floor.receiveShadow = true;
+          scene.add(floor);
+          scene.add(new THREE.GridHelper(24, 24, 0x1e293b, 0x1e293b));
+
+          // Buat 3 Meja Kerja & Avatar Staf AI
+          const posisiStaf = [
+            { nama: 'Sekretaris', x: -4, warna: 0x3b82f6 },
+            { nama: 'Analis', x: 0, warna: 0x10b981 },
+            { nama: 'Kreator', x: 4, warna: 0xa855f7 }
+          ];
+
+          posisiStaf.forEach(s => {
+            // Meja
+            const meja = new THREE.Mesh(
+              new THREE.BoxGeometry(2.4, 0.15, 1.3),
+              new THREE.MeshStandardMaterial({ color: 0x334155 })
+            );
+            meja.position.set(s.x, 0.8, 0);
+            meja.castShadow = true;
+            scene.add(meja);
+
+            // Laptop di meja
+            const laptop = new THREE.Mesh(
+              new THREE.BoxGeometry(0.7, 0.45, 0.05),
+              new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: s.warna, emissiveIntensity: 0.4 })
+            );
+            laptop.position.set(s.x, 1.1, 0.1);
+            scene.add(laptop);
+
+            // Badan Avatar AI
+            const badan = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.35, 0.45, 1.1, 16),
+              new THREE.MeshStandardMaterial({ color: s.warna })
+            );
+            badan.position.set(s.x, 1.1, -0.85);
+            scene.add(badan);
+
+            // Kepala Avatar AI
+            const kepala = new THREE.Mesh(
+              new THREE.SphereGeometry(0.32, 20, 20),
+              new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+            );
+            kepala.position.set(s.x, 1.9, -0.85);
+            scene.add(kepala);
+
+            // Lampu Status di Atas Kepala (Hijau = Standby, Kuning = Bekerja)
+            const statusOrb = new THREE.Mesh(
+              new THREE.SphereGeometry(0.12, 12, 12),
+              new THREE.MeshBasicMaterial({ color: 0x10b981 })
+            );
+            statusOrb.position.set(s.x, 2.45, -0.85);
+            scene.add(statusOrb);
+            avatarMeshes[s.nama] = statusOrb;
+          });
+
+          window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+          });
+
+          const animate = () => {
+            requestAnimationFrame(animate);
+            // Animasi mengambang pada lampu status staf
+            const waktu = Date.now() * 0.004;
+            Object.values(avatarMeshes).forEach((orb, idx) => {
+              orb.position.y = 2.45 + Math.sin(waktu + idx) * 0.08;
+            });
+            controls.update();
+            renderer.render(scene, camera);
+          };
+          animate();
+        }
+      };
+    }
+  </script>
+</body>
+</html>
