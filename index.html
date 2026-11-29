@@ -169,6 +169,36 @@
           recognition.start();
         },
 
+        isTextModelCandidate(modelObj) {
+          const rawName = (modelObj.name || '').replace(/^models\//, '').toLowerCase();
+          const methods = Array.isArray(modelObj.supportedGenerationMethods) ? modelObj.supportedGenerationMethods : [];
+          if (!methods.includes('generateContent')) return false;
+
+          const blockedTokens = [
+            'tts',
+            'audio',
+            'imagen',
+            'veo',
+            'embedding',
+            'aqa',
+            'image',
+            'live',
+            'computer-use'
+          ];
+
+          if (blockedTokens.some(token => rawName.includes(token))) {
+            return false;
+          }
+
+          if (Array.isArray(modelObj.supportedResponseModalities) && modelObj.supportedResponseModalities.length > 0) {
+            if (!modelObj.supportedResponseModalities.includes('TEXT')) {
+              return false;
+            }
+          }
+
+          return true;
+        },
+
         async kirimPerintah() {
           if (!this.inputPerintah.trim()) return;
 
@@ -225,22 +255,17 @@
               throw new Error(`[ListModels HTTP ${listRes.status}] ${listJson.error?.message || 'API Key tidak valid atau ditolak.'}`);
             }
 
-            const excludedKeywords = ['tts', 'audio', 'imagen', 'veo', 'embedding', 'aqa'];
-            const availableModels = (listJson.models || [])
-              .filter(m =>
-                Array.isArray(m.supportedGenerationMethods) &&
-                m.supportedGenerationMethods.includes('generateContent')
-              )
-              .map(m => m.name.replace(/^models\//, ''))
-              .filter(name => !excludedKeywords.some(keyword => name.toLowerCase().includes(keyword)));
+            const textModels = (listJson.models || [])
+              .filter(m => this.isTextModelCandidate(m))
+              .map(m => m.name.replace(/^models\//, ''));
 
-            if (availableModels.length === 0) {
+            if (textModels.length === 0) {
               throw new Error('Tidak ada model teks yang tersedia untuk API Key ini.');
             }
 
             const preferredOrder = [
-              ...availableModels.filter(name => name.includes('flash')),
-              ...availableModels.filter(name => !name.includes('flash'))
+              ...textModels.filter(name => name.includes('flash')),
+              ...textModels.filter(name => !name.includes('flash'))
             ];
 
             for (const modelName of preferredOrder) {
@@ -261,7 +286,7 @@
                 detailError = `Respons kosong dari ${modelName}.`;
               } else {
                 detailError = `[${modelName} HTTP ${genRes.status}] ${genJson.error?.message || 'Gagal memanggil model.'}`;
-                if (genRes.status !== 404) break;
+                if (genRes.status !== 404 && genRes.status !== 400) break;
               }
             }
 
