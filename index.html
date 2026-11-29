@@ -19,7 +19,9 @@
   <div class="fixed top-4 left-4 right-4 z-10 flex justify-between items-center pointer-events-none">
     <div class="bg-slate-900/85 backdrop-blur border border-slate-700 px-4 py-2.5 rounded-xl pointer-events-auto shadow-lg">
       <h1 class="font-bold text-emerald-400 text-sm tracking-wide">🏢 KANTOR 3D AI — COMMAND CENTER</h1>
-      <p class="text-[11px] text-slate-400">Pilih staf atau klik meja 3D, lalu berikan perintah teks/suara</p>
+      <p class="text-[11px] text-slate-400">
+        Staf aktif: <span class="text-emerald-300 font-semibold" x-text="stafAktif"></span> • Klik meja/avatar 3D atau pilih staf di bawah
+      </p>
     </div>
     <button @click="showSettings = !showSettings" class="bg-slate-900/85 backdrop-blur border border-slate-700 hover:border-emerald-500 px-3.5 py-2 rounded-xl text-xs font-medium pointer-events-auto shadow-lg">
       ⚙️ API & Database
@@ -32,7 +34,7 @@
       <h2 class="font-bold text-base text-emerald-400">Konfigurasi Otak & Database Kantor</h2>
       <div>
         <label class="text-xs text-slate-400">Gemini API Key (Google AI Studio)</label>
-        <input type="password" x-model="config.geminiKey" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="AIzaSy...">
+        <input type="password" x-model="config.geminiKey" class="w-full mt-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm" placeholder="AIzaSy... atau token API aktif">
       </div>
       <div>
         <label class="text-xs text-slate-400">Supabase Project URL</label>
@@ -50,7 +52,7 @@
   </div>
 
   <!-- Panel Komando Staf AI -->
-  <div class="fixed bottom-4 left-4 right-4 md:left-auto md:w-[460px] z-10 bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3">
+  <div class="fixed bottom-4 left-4 right-4 md:left-auto md:w-[470px] z-10 bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-2xl p-4 shadow-2xl space-y-3">
 
     <!-- Pilihan 3 Staf Spesialis -->
     <div class="grid grid-cols-3 gap-2">
@@ -68,8 +70,11 @@
     <div class="h-52 overflow-y-auto bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs">
       <template x-for="item in logTugas" :key="item.id">
         <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
-          <div class="flex justify-between items-center">
-            <span class="font-bold text-emerald-400" x-text="item.staf_tujuan"></span>
+          <div class="flex justify-between items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="font-bold text-emerald-400" x-text="item.staf_tujuan"></span>
+              <span class="text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded" x-text="item.aksi_eksternal || 'semua'"></span>
+            </div>
             <span class="px-2 py-0.5 rounded text-[10px] font-medium"
               :class="item.status === 'Selesai' ? 'bg-emerald-950 text-emerald-400' : 'bg-amber-950 text-amber-400 animate-pulse'"
               x-text="item.status"></span>
@@ -81,6 +86,17 @@
       <div x-show="logTugas.length === 0" class="text-center text-slate-500 py-14">
         Kantor siap menerima perintah. Pilih staf di atas dan ketik tugasmu.
       </div>
+    </div>
+
+    <!-- Pilihan Jalur Output Otomatis -->
+    <div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+      <span>Kirim hasil otomatis ke:</span>
+      <select x-model="aksiTerpilih" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-emerald-400 focus:outline-none">
+        <option value="semua">🚀 Semua (Telegram + Sheets + Email)</option>
+        <option value="telegram">✈️ Telegram Saja</option>
+        <option value="sheets">📊 Google Sheets Saja</option>
+        <option value="email">📧 Kirim Email Saja</option>
+      </select>
     </div>
 
     <!-- Input Perintah Teks / Suara -->
@@ -106,6 +122,7 @@
       return {
         showSettings: false,
         stafAktif: 'Sekretaris',
+        aksiTerpilih: 'semua',
         inputPerintah: '',
         sedangProses: false,
         sedangMerekam: false,
@@ -150,7 +167,7 @@
 
         async muatTugas() {
           if (!this.supabase) return;
-          const { data } = await this.supabase.from('tugas_ai').select('*').order('id', { ascending: false }).limit(15);
+          const { data } = await this.supabase.from('tugas_ai').select('*').order('id', { ascending: false }).limit(20);
           if (data) this.logTugas = data;
         },
 
@@ -210,7 +227,8 @@
           }
 
           const teksPerintah = this.inputPerintah.trim();
-          const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif);
+          const stafObj = this.daftarStaf.find(s => s.nama === this.stafAktif) || this.daftarStaf[0];
+          const aksi = this.aksiTerpilih || 'semua';
           this.inputPerintah = '';
           this.sedangProses = true;
 
@@ -223,7 +241,8 @@
             const { data, error } = await this.supabase.from('tugas_ai').insert([{
               staf_tujuan: this.stafAktif,
               perintah: teksPerintah,
-              status: 'Dikerjakan'
+              status: 'Dikerjakan',
+              aksi_eksternal: aksi
             }]).select();
             if (!error && data && data[0]) taskId = data[0].id;
             await this.muatTugas();
@@ -233,6 +252,7 @@
               staf_tujuan: this.stafAktif,
               perintah: teksPerintah,
               status: 'Dikerjakan',
+              aksi_eksternal: aksi,
               hasil_kerja: ''
             });
           }
@@ -259,35 +279,52 @@
               .filter(m => this.isTextModelCandidate(m))
               .map(m => m.name.replace(/^models\//, ''));
 
-            if (textModels.length === 0) {
-              throw new Error('Tidak ada model teks yang tersedia untuk API Key ini.');
-            }
-
             const preferredOrder = [
-              ...textModels.filter(name => name.includes('flash')),
-              ...textModels.filter(name => !name.includes('flash'))
-            ];
+              'gemini-3.8-flash',
+              'gemini-3.7-flash',
+              'gemini-3.6-flash',
+              'gemini-3.5-flash',
+              'gemini-3.5-flash-lite',
+              'gemini-3.1-flash-lite',
+              'gemini-flash-latest',
+              ...textModels
+            ].filter((name, idx, arr) =>
+              arr.indexOf(name) === idx &&
+              (textModels.length === 0 || textModels.includes(name) || name === 'gemini-3.8-flash')
+            );
 
-            for (const modelName of preferredOrder) {
-              const genRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodedKey}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-              });
+            const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-              const genJson = await genRes.json();
+            for (let attempt = 0; attempt < 2; attempt++) {
+              for (const modelName of preferredOrder) {
+                const genRes = await fetch(
+                  `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodedKey}`,
+                  {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                  }
+                );
 
-              if (genRes.ok) {
-                const text = genJson.candidates?.[0]?.content?.parts?.[0]?.text;
-                if (text) {
-                  jawaban = text;
-                  break;
+                const genJson = await genRes.json();
+
+                if (genRes.ok) {
+                  const text = genJson.candidates?.[0]?.content?.parts?.[0]?.text;
+                  if (text) {
+                    jawaban = text;
+                    break;
+                  }
+                  detailError = `Respons kosong dari ${modelName}.`;
+                } else {
+                  detailError = `[${modelName} HTTP ${genRes.status}] ${genJson.error?.message || 'Gagal memanggil model.'}`;
+                  if (![400, 404, 429, 503].includes(genRes.status)) {
+                    break;
+                  }
                 }
-                detailError = `Respons kosong dari ${modelName}.`;
-              } else {
-                detailError = `[${modelName} HTTP ${genRes.status}] ${genJson.error?.message || 'Gagal memanggil model.'}`;
-                if (genRes.status !== 404 && genRes.status !== 400) break;
               }
+
+              if (jawaban) break;
+              if (attempt === 0) await sleep(1200);
             }
 
             if (!jawaban) {
