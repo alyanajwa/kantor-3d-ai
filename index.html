@@ -82,6 +82,16 @@
         Kantor siap menerima perintah. Pilih staf di atas dan ketik tugasmu.
       </div>
     </div>
+<div class="flex items-center justify-between text-[11px] text-slate-400 px-1">
+  <span>Kirim hasil otomatis ke:</span>
+  <select x-model="aksiTerpilih" class="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-emerald-400 focus:outline-none">
+    <option value="semua">🚀 Semua (Telegram + Sheets + Email)</option>
+    <option value="telegram">✈️ Telegram Saja</option>
+    <option value="sheets">📊 Google Sheets Saja</option>
+    <option value="email">📧 Kirim Email Saja</option>
+  </select>
+</div>
+    
 
     <!-- Input Perintah Teks / Suara -->
     <form @submit.prevent="kirimPerintah()" class="flex gap-2">
@@ -109,6 +119,7 @@
         sedangProses: false,
         sedangMerekam: false,
         supabase: null,
+        aksiTerpilih: 'semua',
         config: {
           geminiKey: localStorage.getItem('ai_gemini_key') || '',
           sbUrl: localStorage.getItem('ai_sb_url') || '',
@@ -181,11 +192,13 @@
 
           let taskId = Date.now();
           if (this.supabase) {
-            const { data } = await this.supabase.from('tugas_ai').insert([{
-              staf_tujuan: this.stafAktif,
-              perintah: teksPerintah,
-              status: 'Dikerjakan'
-            }]).select();
+            // Saat insert ke Supabase:
+const { data } = await this.supabase.from('tugas_ai').insert([{
+  staf_tujuan: this.stafAktif,
+  perintah: teksPerintah,
+  status: 'Menunggu',
+  aksi_eksternal: this.aksiTerpilih
+}]).select();
             if (data && data[0]) taskId = data[0].id;
             await this.muatTugas();
           } else {
